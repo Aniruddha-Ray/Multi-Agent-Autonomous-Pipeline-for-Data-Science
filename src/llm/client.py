@@ -2,7 +2,7 @@
 """LLM transport layer.
 
 Thin structured-output wrapper around either a deterministic mock backend or
-an optional real Anthropic model.
+an optional real Groq-hosted model (via langchain_groq).
 """
 from __future__ import annotations
 

@@ -3,8 +3,8 @@ Pipeline.
 
 This is the ONE place in the package where every singleton object gets
 constructed: Config, StructuredMemory, SemanticMemory, EmbeddingProvider,
-MemoryRepository, and the LLM client (mock or real Anthropic backend,
-auto-selected based on ANTHROPIC_API_KEY). No other module in src/
+MemoryRepository, and the LLM client (mock or real Groq backend,
+auto-selected based on GROQ_API_KEY). No other module in src/
 instantiates any of these (Stage E4/E5/E6 decisions) — every one of them
 takes these objects as explicit constructor or function parameters instead.
 
