@@ -2,6 +2,7 @@ import io
 import pandas as pd
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Response
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 import sys
 from pathlib import Path 
 import os
@@ -25,7 +26,8 @@ def health():
 
     db_status = "unknown"
     try:
-        deps["structured"].conn.cursor()
+        with deps["structured"].conn.cursor() as cur:
+            cur.execute("SELECT 1")
         db_status = "connected"
     except Exception:
         db_status = "unavailable"
@@ -80,9 +82,12 @@ async def run_pipeline_endpoint(
     cfg, deps = get_deps()
 
     try:
-        result = execute_pipeline_run(
+        # The pipeline is CPU-bound and takes minutes; running it on the event
+        # loop would freeze every other request (including /health) until done.
+        result = await run_in_threadpool(
+            execute_pipeline_run,
             train_df, test_df, train_file.filename, target_column, cfg, deps,
-            problem_type=resolved_problem_type
+            problem_type=resolved_problem_type,
         )
     except Exception as exc:
         logger.exception(f"Pipeline execution failed for train_file={train_file.filename}")

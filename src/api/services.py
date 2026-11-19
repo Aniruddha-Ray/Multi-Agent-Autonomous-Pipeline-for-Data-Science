@@ -1,3 +1,4 @@
+import threading
 import time
 import uuid
 import sys
@@ -15,6 +16,11 @@ logger = logging.getLogger(__name__)
 # See open note below on making this durable.
 _RUN_STORE: dict[str, dict] = {}
 
+# Runs execute in a worker thread (see routes.py) and share one Postgres
+# connection, one FAISS index and one pipeline_report.md path, so only one
+# pipeline run is allowed at a time; extra requests wait their turn.
+_RUN_LOCK = threading.Lock()
+
 
 def execute_pipeline_run(
     train_df, test_df, dataset_source: str, target_column: str | None, cfg, deps,
@@ -26,11 +32,15 @@ def execute_pipeline_run(
 
     start = time.perf_counter()
 
-    final_state = run_end_to_end(
-        train_df, dataset_source, cfg, deps,
-        target_column=target_column, problem_type=problem_type,
-    )
+    with _RUN_LOCK:
+        final_state = run_end_to_end(
+            train_df, dataset_source, cfg, deps,
+            target_column=target_column, problem_type=problem_type,
+        )
 
+    # When the caller let the pipeline auto-detect the target, target_column
+    # is None here; use the column the pipeline actually resolved.
+    target_column = final_state["target_column"]
     best_name = final_state["metrics"]["best_model_name"]
     best_pipeline = final_state["models"]["trained_pipelines"][best_name]
     test_features = test_df.drop(columns=[target_column], errors="ignore")

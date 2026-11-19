@@ -16,8 +16,25 @@ see Stage E1 analysis for the explicit decision not to carry it over.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+
+def _dsn_quote(value: str) -> str:
+    """Quote a value for a libpq key=value DSN, so passwords containing
+    spaces, quotes or backslashes don't break the connection string."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _build_postgres_dsn() -> str:
+    # Missing variables become empty values instead of a KeyError at import
+    # time, so the API's startup check can report exactly which ones are missing.
+    parts = {
+        "dbname": "POSTGRES_DB", "user": "POSTGRES_USER", "password": "POSTGRES_PASSWORD",
+        "host": "POSTGRES_HOST", "port": "POSTGRES_PORT",
+    }
+    return " ".join(f"{k}={_dsn_quote(os.environ.get(env, ''))}" for k, env in parts.items())
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ARTIFACTS_DIR = str(PROJECT_ROOT / "artifacts")
@@ -47,13 +64,7 @@ class Config:
     memory_retrieval_top_k: int = 5
     memory_min_similarity: float = 0.0         # 0.0 = no threshold filtering
     memory_backend: str = "postgres"       
-    postgres_dsn: str = (
-        f"dbname={os.environ['POSTGRES_DB']} "
-        f"user={os.environ['POSTGRES_USER']} "
-        f"password={os.environ['POSTGRES_PASSWORD']} "
-        f"host={os.environ['POSTGRES_HOST']} "
-        f"port={os.environ['POSTGRES_PORT']}"
-    )
+    postgres_dsn: str = field(default_factory=_build_postgres_dsn)
     environment: str = "development"
     debug: bool = True
 

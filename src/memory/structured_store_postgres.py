@@ -66,9 +66,30 @@ class PostgresStructuredMemory:
 
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
-        self.conn = psycopg2.connect(dsn)
-        self.conn.autocommit = False
+        self._conn = None
         self._create_schema()
+
+    def _connect(self):
+        conn = psycopg2.connect(
+            self.dsn,
+            # TCP keepalives so idle connections aren't silently dropped by
+            # the hosting provider between runs.
+            keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=5,
+        )
+        # Every write here is a single statement, so autocommit loses no
+        # atomicity, and a failed statement can't leave the shared
+        # connection stuck in an aborted transaction. The explicit
+        # conn.commit() calls throughout are harmless no-ops.
+        conn.autocommit = True
+        return conn
+
+    @property
+    def conn(self):
+        """The shared connection, transparently re-opened if it was closed
+        (e.g. Postgres restarted or dropped the connection)."""
+        if self._conn is None or self._conn.closed:
+            self._conn = self._connect()
+        return self._conn
 
     def _create_schema(self) -> None:
         with self.conn.cursor() as cur:
