@@ -1,27 +1,65 @@
 # Adaptive Multi-Agent Autonomous Data Science Pipeline
 
-An autonomous multi-agent system that plans, engineers features, trains, explains,
-and critiques its own machine learning runs — orchestrated with LangGraph, backed
-by a Groq (Llama) LLM, and equipped with persistent structured + semantic memory
-so past runs inform future ones.
+You upload a training CSV and a test CSV, and the system handles the rest of a
+typical data-science workflow without further input. It analyses the data, plans
+an approach, engineers features, trains and tunes several models, explains the
+best one, and critiques its own result. It then predicts the target for the test
+set and writes a report.
+
+What sets it apart from a standard AutoML script is that **it learns from its own
+history**. Every run is scored, and the good ones are saved to memory. When a new
+dataset arrives, the system finds similar past datasets and uses what worked on
+them to plan the new run.
 
 ---
 
-## Overview
+## How it works
 
-Given a `train.csv` and `test.csv`, the pipeline autonomously:
+The pipeline is a graph of specialised agents built with **LangGraph**. Each agent
+does one job and passes a shared state object to the next:
 
-1. Analyzes the dataset (shape, types, target, imbalance, missingness)
-2. Retrieves similar past runs from memory (FAISS semantic search)
-3. Plans a modeling strategy
-4. Performs EDA and feature engineering
-5. Recommends and trains candidate models (Optuna-tuned)
-6. Generates SHAP explanations
-7. Critiques the run's quality — looping back to re-plan if needed
-8. Scores the run's "experience" and updates memory
-9. Generates a markdown report and predictions on the held-out test set
+1. **Dataset Analyzer**: profiles the data (column types, missing values, class
+   imbalance, target column, and whether it's a classification or regression problem).
+2. **Memory Retrieval**: looks up past runs on similar datasets.
+3. **Planner**: decides the strategy and which models are worth trying, informed
+   by those past runs.
+4. **EDA Agent**: produces exploratory charts (histograms, box plots, a correlation
+   heatmap, missing-value and target-distribution plots) and notes on what they show.
+5. **Feature Engineering**: chooses encoding, scaling and imputation, and builds
+   the preprocessing pipeline.
+6. **Model Recommendation**: ranks candidate models for this dataset: Random Forest,
+   XGBoost, LightGBM, CatBoost, SVM, Logistic or Linear Regression, and ElasticNet.
+7. **Training Agent**: tunes each candidate with **Optuna**, scores it with 5-fold
+   cross-validation, and picks the best.
+8. **SHAP Explainability**: explains which features drive the best model's predictions.
+9. **Critic**: reviews the run for overfitting, weak metrics or poor preprocessing.
+   If it finds problems, it **sends the run back to the Planner** to try again, up
+   to five times.
+10. **Experience Scorer**: rates the finished run on performance, robustness,
+    overfitting, preprocessing quality and the critic's confidence.
+11. **Memory Update Policy**: decides whether to store the run as new, replace a
+    weaker similar memory, merge with a comparable one, or discard it.
 
-All of this is exposed through a FastAPI backend and a Streamlit dashboard.
+Agents that reason in natural language use an LLM (**Llama 3.3 70B via Groq**).
+Without an API key, the system falls back to a built-in deterministic mode, so the
+whole pipeline still runs offline.
+
+### Memory
+
+Memory has two layers:
+
+- **PostgreSQL** stores the full record of each kept run: the dataset summary, the
+  plan, the chosen model, the metrics and the critic's notes.
+- **FAISS** holds a vector "fingerprint" of each dataset for fast similarity search.
+  It is rebuilt from PostgreSQL every time the backend starts.
+
+### Interfaces
+
+- **FastAPI backend**: endpoints to start a run, fetch its results, download the
+  markdown report and predictions CSV, list stored memory, and check health.
+- **Streamlit dashboard**: five pages. *Home*; *Run Pipeline*, for uploading files
+  with a live agent timeline; *Run History*; *Run Details*; and *About*.
+- **Command line**: `python -m src.main` runs the same pipeline without the UI.
 
 ---
 
