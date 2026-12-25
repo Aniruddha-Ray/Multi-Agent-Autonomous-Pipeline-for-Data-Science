@@ -29,8 +29,8 @@ does one job and passes a shared state object to the next:
    the preprocessing pipeline.
 6. **Model Recommendation**: ranks candidate models for this dataset: Random Forest,
    XGBoost, LightGBM, CatBoost, SVM, Logistic or Linear Regression, and ElasticNet.
-7. **Training Agent**: tunes each candidate with **Optuna**, scores it with 5-fold
-   cross-validation, and picks the best.
+7. **Training Agent**: tunes the top three candidates with **Optuna** using 5-fold
+   cross-validation, and picks the best on a hold-out split.
 8. **SHAP Explainability**: explains which features drive the best model's predictions.
 9. **Critic**: reviews the run for overfitting, weak metrics or poor preprocessing.
    If it finds problems, it **sends the run back to the Planner** to try again, up
@@ -40,9 +40,10 @@ does one job and passes a shared state object to the next:
 11. **Memory Update Policy**: decides whether to store the run as new, replace a
     weaker similar memory, merge with a comparable one, or discard it.
 
-Agents that reason in natural language use an LLM (**Llama 3.3 70B via Groq**).
-Without an API key, the system falls back to a built-in deterministic mode, so the
-whole pipeline still runs offline.
+Agents that reason in natural language use an LLM (**GPT-OSS 120B via Groq**,
+configurable with `GROQ_MODEL`). Without an API key, or if a call fails twice, the agent
+falls back to built-in deterministic rules, so the whole pipeline still runs offline.
+`/health` reports `real`, `failing` or `mock`.
 
 ### Memory
 
@@ -70,7 +71,7 @@ Streamlit (frontend)
 FastAPI (backend)
 │
 ▼
-LangGraph multi-agent pipeline ── Groq LLM (Llama)
+LangGraph multi-agent pipeline ── Groq LLM (GPT-OSS 120B)
 │
 ▼
 Memory layer: PostgreSQL (structured) + FAISS (semantic)
@@ -82,7 +83,7 @@ Memory layer: PostgreSQL (structured) + FAISS (semantic)
 | Layer | Technology |
 |---|---|
 | Orchestration | LangGraph |
-| LLM | Groq (Llama-family models) |
+| LLM | Groq (GPT-OSS 120B by default) |
 | Backend API | FastAPI |
 | Frontend | Streamlit |
 | Structured memory | PostgreSQL |
@@ -269,6 +270,7 @@ backend, and a Streamlit frontend — each defined in `render.yaml`.
 |---|---|---|
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | backend | Auto-populated from the managed database — no manual entry |
 | `GROQ_API_KEY` | backend | Secret — enter manually in the Render dashboard |
+| `GROQ_MODEL` | backend | Optional — overrides the default `openai/gpt-oss-120b` |
 | `ENVIRONMENT` | backend | `production` — disables `/docs`, `/redoc` |
 | `ALLOWED_ORIGINS` | backend | Streamlit service's public URL |
 | `TRUSTED_HOSTS` | backend | Backend service's own hostname |

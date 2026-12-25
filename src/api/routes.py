@@ -33,7 +33,7 @@ def health():
         db_status = "unavailable"
         logger.warning("Health check: database unreachable")
 
-    llm_status = "real" if deps["llm_client"]._real_llm_available else "mock"
+    llm = deps["llm_client"]
     groq_configured = bool(os.environ.get("GROQ_API_KEY"))
 
     memory_initialized = False
@@ -46,7 +46,10 @@ def health():
         status="healthy" if db_status == "connected" else "degraded",
         version=os.environ.get("APP_VERSION", "unknown"),
         database=db_status,
-        llm=llm_status,
+        llm=llm.status,
+        llm_model=cfg.llm_model if llm.status != "mock" else None,
+        llm_real_calls=llm.real_calls,
+        llm_fallback_calls=llm.fallback_calls,
         groq_configured=groq_configured,
         memory_initialized=memory_initialized,
     )

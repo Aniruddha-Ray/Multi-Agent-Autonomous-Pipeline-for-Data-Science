@@ -7,7 +7,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from streamlit_app.components.sidebar import render_sidebar
 from streamlit_app.components.footer import render_footer
-from streamlit_app.services.api_client import get_memory
+from streamlit_app.services.api_client import get_memory, health
 from streamlit_app.utils.style_loader import load_css
 from streamlit_app.utils.constants import THEME
 
@@ -25,7 +25,7 @@ with col1:
 
 st.markdown("".join(
     f'<span class="tech-badge">{b}</span>' for b in
-    ["LangGraph", "Groq (Llama)", "PostgreSQL", "FAISS", "FastAPI", "Streamlit"]
+    ["LangGraph", "Groq", "PostgreSQL", "FAISS", "FastAPI", "Streamlit"]
 ), unsafe_allow_html=True)
 
 st.write("")
@@ -36,12 +36,22 @@ try:
 except Exception:
     runs = []
 
+try:
+    backend = health()
+except Exception:
+    backend = {}
+llm_label = {
+    "real": (backend.get("llm_model") or "Groq").split("/")[-1],
+    "failing": "Unavailable (using rules)",
+    "mock": "Rule-based (no key)",
+}.get(backend.get("llm"), "Unknown")
+
 stat_cols = st.columns(4)
 stats = [
     ("Runs Executed", len(runs) if isinstance(runs, list) else "—"),
     ("Models Supported", "10+"),
     ("Memory Backend", "PostgreSQL + FAISS"),
-    ("LLM Connected", "Groq (Llama)"),
+    ("LLM", llm_label),
 ]
 for col, (label, value) in zip(stat_cols, stats):
     with col:

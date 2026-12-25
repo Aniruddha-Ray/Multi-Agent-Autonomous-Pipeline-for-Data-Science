@@ -136,6 +136,31 @@ def _mock_feature_engineering_decision(
     )
 
 
+def _sanitize_decision(decision: FeatureEngineeringDecision, metadata: dict[str, Any]) -> FeatureEngineeringDecision:
+    """Keep the LLM's choices but drop anything the data cannot support:
+    invented or mistyped columns, and widths that would make PCA/SelectKBest fail.
+    (SelectKBest itself copes with k larger than the encoded width.)"""
+    numerical = [c for c in metadata["numerical_columns"] if c in decision.numerical_columns]
+    categorical = [
+        c for c in metadata["categorical_columns"]
+        if c in decision.categorical_columns or c in decision.high_cardinality_columns
+    ]
+    if not numerical and not categorical:
+        numerical, categorical = metadata["numerical_columns"], metadata["categorical_columns"]
+    width = len(numerical) + len(categorical)
+    k = decision.feature_selection_k
+    k = k if k and k > 0 else None
+    n = decision.pca_n_components
+    n = n if n and 0 < n <= min(k or width, width) else None
+    return decision.model_copy(update={
+        "numerical_columns": numerical,
+        "categorical_columns": categorical,
+        "high_cardinality_columns": [c for c in decision.high_cardinality_columns if c in categorical],
+        "feature_selection_k": k,
+        "pca_n_components": n,
+    })
+
+
 def build_preprocessing_pipeline(decision: FeatureEngineeringDecision) -> ColumnTransformer:
     transformers: list[tuple[str, Pipeline, list[str]]] = []
 
@@ -152,12 +177,17 @@ def build_preprocessing_pipeline(decision: FeatureEngineeringDecision) -> Column
     low_card_cols = [c for c in decision.categorical_columns if c not in decision.high_cardinality_columns]
     high_card_cols = decision.high_cardinality_columns
 
-    if low_card_cols and decision.encoding_strategy in ("onehot", "mixed"):
+    if low_card_cols:
+        low_card_encoder = (
+            OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
+            if decision.encoding_strategy == "ordinal"
+            else OneHotEncoder(handle_unknown="ignore")
+        )
         transformers.append((
             "cat_low",
             Pipeline([
                 ("imputer", SimpleImputer(strategy="most_frequent")),
-                ("onehot", OneHotEncoder(handle_unknown="ignore")),
+                ("encoder", low_card_encoder),
             ]),
             low_card_cols,
         ))
@@ -208,6 +238,7 @@ def feature_engineering_node(state: PipelineState, llm_client: Any) -> PipelineS
         mock_fn=lambda: _mock_feature_engineering_decision(metadata, planner_decision),
     )
 
+    decision = _sanitize_decision(decision, metadata)
     preprocessor = build_preprocessing_pipeline(decision)
 
     state["features"] = {

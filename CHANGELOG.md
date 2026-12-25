@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+### Changed
+- Default LLM is now `openai/gpt-oss-120b`: Groq no longer serves `llama-3.3-70b-versatile` to this project's key. Override it with `GROQ_MODEL`.
+- LLM calls are tried twice before falling back to the deterministic mock.
+- `/health` reports `llm: "failing"` when Groq calls fail, plus the model name and real/fallback call counts.
+### Fixed
+- LLM-chosen model names, encodings and columns are restricted to values the pipeline supports, so an unexpected answer can no longer crash a run.
+- Low-cardinality categorical columns were silently dropped when `ordinal` encoding was chosen.
+- The backend no longer crashes when a CatBoost model with three or more classes is explained with SHAP.
+
 ## [1.2.0] — Stage K: Production Readiness
 ### Added
 - Structured logging across API and CLI paths (`src/logging_config.py`), replacing ad-hoc `print()` calls.

@@ -10,6 +10,13 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+# These values are executed by the training/preprocessing code, so the LLM may
+# only pick from what that code supports.
+ModelName = Literal[
+    "Random Forest", "XGBoost", "LightGBM", "CatBoost",
+    "Logistic Regression", "Linear Regression", "ElasticNet", "SVM",
+]
+
 
 class PlannerDecision(BaseModel):
     """Structured decision produced by the Planner agent."""
@@ -27,7 +34,7 @@ class PlannerDecision(BaseModel):
                      "the Agent's own metadata-based estimate used only as "
                      "a fallback when this is None.",
     )
-    candidate_models: list[str] = Field(...)
+    candidate_models: list[ModelName] = Field(...)
     reasoning: str = Field(...)
 
 
@@ -44,8 +51,8 @@ class FeatureEngineeringDecision(BaseModel):
     numerical_columns: list[str]
     categorical_columns: list[str]
     high_cardinality_columns: list[str]
-    imputation_strategy: str
-    encoding_strategy: str
+    imputation_strategy: Literal["mean", "median", "most_frequent", "none"]
+    encoding_strategy: Literal["onehot", "ordinal", "mixed"]
     scaling: bool
     use_pca: bool
     pca_n_components: Optional[int] = None
@@ -56,7 +63,7 @@ class FeatureEngineeringDecision(BaseModel):
 
 class ModelRecommendation(BaseModel):
     """Structured decision produced by the Model Recommendation agent."""
-    ranked_models: list[str]
+    ranked_models: list[ModelName]
     reasoning: dict[str, str]
 
 

@@ -55,7 +55,8 @@ class Config:
     pca_variance_threshold: float = 0.95
     overfit_gap_threshold: float = 0.12
     use_mock_llm: bool = True
-    llm_model: str = "llama-3.3-70b-versatile"
+    # Groq retires models over time; set GROQ_MODEL to switch without a code change.
+    llm_model: str = os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b"
     database_path: str = "pipeline_memory.db"
     faiss_dim: int = 32
     uploads_dir: str = "upload_Train_Test_data"

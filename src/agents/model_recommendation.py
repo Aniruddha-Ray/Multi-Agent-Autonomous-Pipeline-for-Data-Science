@@ -139,6 +139,15 @@ def model_recommendation_node(state: PipelineState, llm_client: Any) -> Pipeline
         mock_fn=lambda: _mock_model_recommendation(metadata),
     )
 
+    # The LLM may rank a model that does not fit the problem type (e.g. Logistic
+    # Regression for regression), which would crash training.
+    supported = CLASSIFICATION_MODELS if metadata["problem_type"] == "classification" else REGRESSION_MODELS
+    ranked = [m for m in dict.fromkeys(recommendation.ranked_models) if m in supported]
+    recommendation = (
+        ModelRecommendation(ranked_models=ranked, reasoning=recommendation.reasoning)
+        if ranked else _mock_model_recommendation(metadata)
+    )
+
     planner_candidates = state.get("planner_decision", {}).get("candidate_models")
     if planner_candidates:
         filtered = [m for m in recommendation.ranked_models if m in planner_candidates]

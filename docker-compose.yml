@@ -33,6 +33,7 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       GROQ_API_KEY: ${GROQ_API_KEY}
+      GROQ_MODEL: ${GROQ_MODEL:-}
       APP_VERSION: ${APP_VERSION}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8501}

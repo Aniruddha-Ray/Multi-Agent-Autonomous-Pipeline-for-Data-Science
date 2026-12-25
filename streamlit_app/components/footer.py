@@ -2,7 +2,7 @@ import streamlit as st
 from datetime import datetime
 from streamlit_app.utils.constants import APP_VERSION, AUTHOR_NAME, AUTHOR_GITHUB
 
-def render_footer(backend_status: str = "Unknown", db: str = "PostgreSQL", llm: str = "Groq (Llama)"):
+def render_footer(backend_status: str = "Unknown", db: str = "PostgreSQL", llm: str = "Groq"):
     st.markdown(f"""
     <div class="app-footer">
         <span>Version {APP_VERSION}</span>
