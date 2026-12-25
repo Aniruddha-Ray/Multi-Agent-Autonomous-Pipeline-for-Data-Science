@@ -1,0 +1,289 @@
+diff --git a/src/agents/feature_engineering.py b/src/agents/feature_engineering.py
+index 6a1d5c9..8abed0b 100644
+--- a/src/agents/feature_engineering.py
++++ b/src/agents/feature_engineering.py
+@@ -136,6 +136,31 @@ def _mock_feature_engineering_decision(
+     )
+ 
+ 
++def _sanitize_decision(decision: FeatureEngineeringDecision, metadata: dict[str, Any]) -> FeatureEngineeringDecision:
++    """Keep the LLM's choices but drop anything the data cannot support:
++    invented or mistyped columns, and widths that would make PCA/SelectKBest fail.
++    (SelectKBest itself copes with k larger than the encoded width.)"""
++    numerical = [c for c in metadata["numerical_columns"] if c in decision.numerical_columns]
++    categorical = [
++        c for c in metadata["categorical_columns"]
++        if c in decision.categorical_columns or c in decision.high_cardinality_columns
++    ]
++    if not numerical and not categorical:
++        numerical, categorical = metadata["numerical_columns"], metadata["categorical_columns"]
++    width = len(numerical) + len(categorical)
++    k = decision.feature_selection_k
++    k = k if k and k > 0 else None
++    n = decision.pca_n_components
++    n = n if n and 0 < n <= min(k or width, width) else None
++    return decision.model_copy(update={
++        "numerical_columns": numerical,
++        "categorical_columns": categorical,
++        "high_cardinality_columns": [c for c in decision.high_cardinality_columns if c in categorical],
++        "feature_selection_k": k,
++        "pca_n_components": n,
++    })
++
++
+ def build_preprocessing_pipeline(decision: FeatureEngineeringDecision) -> ColumnTransformer:
+     transformers: list[tuple[str, Pipeline, list[str]]] = []
+ 
+@@ -152,12 +177,17 @@ def build_preprocessing_pipeline(decision: FeatureEngineeringDecision) -> Column
+     low_card_cols = [c for c in decision.categorical_columns if c not in decision.high_cardinality_columns]
+     high_card_cols = decision.high_cardinality_columns
+ 
+-    if low_card_cols and decision.encoding_strategy in ("onehot", "mixed"):
++    if low_card_cols:
++        low_card_encoder = (
++            OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
++            if decision.encoding_strategy == "ordinal"
++            else OneHotEncoder(handle_unknown="ignore")
++        )
+         transformers.append((
+             "cat_low",
+             Pipeline([
+                 ("imputer", SimpleImputer(strategy="most_frequent")),
+-                ("onehot", OneHotEncoder(handle_unknown="ignore")),
++                ("encoder", low_card_encoder),
+             ]),
+             low_card_cols,
+         ))
+@@ -208,6 +238,7 @@ def feature_engineering_node(state: PipelineState, llm_client: Any) -> PipelineS
+         mock_fn=lambda: _mock_feature_engineering_decision(metadata, planner_decision),
+     )
+ 
++    decision = _sanitize_decision(decision, metadata)
+     preprocessor = build_preprocessing_pipeline(decision)
+ 
+     state["features"] = {
+diff --git a/src/agents/model_recommendation.py b/src/agents/model_recommendation.py
+index 9652b1d..7d7691a 100644
+--- a/src/agents/model_recommendation.py
++++ b/src/agents/model_recommendation.py
+@@ -139,6 +139,15 @@ def model_recommendation_node(state: PipelineState, llm_client: Any) -> Pipeline
+         mock_fn=lambda: _mock_model_recommendation(metadata),
+     )
+ 
++    # The LLM may rank a model that does not fit the problem type (e.g. Logistic
++    # Regression for regression), which would crash training.
++    supported = CLASSIFICATION_MODELS if metadata["problem_type"] == "classification" else REGRESSION_MODELS
++    ranked = [m for m in dict.fromkeys(recommendation.ranked_models) if m in supported]
++    recommendation = (
++        ModelRecommendation(ranked_models=ranked, reasoning=recommendation.reasoning)
++        if ranked else _mock_model_recommendation(metadata)
++    )
++
+     planner_candidates = state.get("planner_decision", {}).get("candidate_models")
+     if planner_candidates:
+         filtered = [m for m in recommendation.ranked_models if m in planner_candidates]
+diff --git a/src/api/routes.py b/src/api/routes.py
+index fdf6632..a8df32c 100644
+--- a/src/api/routes.py
++++ b/src/api/routes.py
+@@ -33,7 +33,7 @@ def health():
+         db_status = "unavailable"
+         logger.warning("Health check: database unreachable")
+ 
+-    llm_status = "real" if deps["llm_client"]._real_llm_available else "mock"
++    llm = deps["llm_client"]
+     groq_configured = bool(os.environ.get("GROQ_API_KEY"))
+ 
+     memory_initialized = False
+@@ -46,7 +46,10 @@ def health():
+         status="healthy" if db_status == "connected" else "degraded",
+         version=os.environ.get("APP_VERSION", "unknown"),
+         database=db_status,
+-        llm=llm_status,
++        llm=llm.status,
++        llm_model=cfg.llm_model if llm.status != "mock" else None,
++        llm_real_calls=llm.real_calls,
++        llm_fallback_calls=llm.fallback_calls,
+         groq_configured=groq_configured,
+         memory_initialized=memory_initialized,
+     )
+diff --git a/src/api/schemas.py b/src/api/schemas.py
+index e19dbd3..197e34d 100644
+--- a/src/api/schemas.py
++++ b/src/api/schemas.py
+@@ -4,7 +4,10 @@ class HealthResponse(BaseModel):
+     status: str
+     version: str
+     database: str
+-    llm: str
++    llm: str  # "real" | "failing" (key set but Groq calls fail) | "mock"
++    llm_model: str | None = None
++    llm_real_calls: int = 0
++    llm_fallback_calls: int = 0
+     groq_configured: bool
+     memory_initialized: bool
+ 
+diff --git a/src/config/settings.py b/src/config/settings.py
+index b4f52a8..33e6ca9 100644
+--- a/src/config/settings.py
++++ b/src/config/settings.py
+@@ -55,7 +55,8 @@ class Config:
+     pca_variance_threshold: float = 0.95
+     overfit_gap_threshold: float = 0.12
+     use_mock_llm: bool = True
+-    llm_model: str = "llama-3.3-70b-versatile"
++    # Groq retires models over time; set GROQ_MODEL to switch without a code change.
++    llm_model: str = os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b"
+     database_path: str = "pipeline_memory.db"
+     faiss_dim: int = 32
+     uploads_dir: str = "upload_Train_Test_data"
+diff --git a/src/llm/client.py b/src/llm/client.py
+index 6dfddfe..d2e42cd 100644
+--- a/src/llm/client.py
++++ b/src/llm/client.py
+@@ -6,6 +6,7 @@ an optional real Groq-hosted model (via langchain_groq).
+ """
+ from __future__ import annotations
+ 
++import logging
+ import os
+ import sys
+ from pathlib import Path
+@@ -19,8 +20,16 @@ if str(ROOT) not in sys.path:
+ 
+ from src.config.settings import Config
+ 
++logger = logging.getLogger(__name__)
++
+ _SchemaT = TypeVar("_SchemaT", bound=_BaseModel)
+ 
++# Attempts per call before falling back to the mock. Models occasionally reply
++# in prose instead of the requested structure; a second attempt usually works.
++_MAX_ATTEMPTS = 2
++# Bad key, no access, unknown model: retrying cannot help.
++_PERMANENT_STATUS_CODES = {401, 403, 404}
++
+ 
+ class LLMClient:
+     """Thin structured-output wrapper around a mock or real model backend."""
+@@ -29,6 +38,9 @@ class LLMClient:
+         self.cfg = cfg
+         self._real_llm_available = False
+         self._chat_model = None
++        self.real_calls = 0
++        self.fallback_calls = 0
++        self._last_call_failed = False
+         if not cfg.use_mock_llm and os.environ.get("GROQ_API_KEY"):
+             try:
+                 from langchain_groq import ChatGroq  # type: ignore
+@@ -38,7 +50,29 @@ class LLMClient:
+                 )
+                 self._real_llm_available = True
+             except Exception as exc:  # noqa: BLE001
+-                print(f"[LLMClient] Falling back to mock backend ({exc})")
++                logger.warning("Falling back to mock LLM backend (%s)", exc)
++        if self._real_llm_available:
++            self._check_model()
++
++    def _check_model(self) -> None:
++        """Ask Groq once at startup whether the key and model are usable, so a
++        retired model shows up in /health and the logs before the first run.
++        Never disables the real backend: the problem may be temporary."""
++        try:
++            from groq import Groq
++
++            Groq(timeout=10, max_retries=0).models.retrieve(self.cfg.llm_model)
++        except Exception as exc:  # noqa: BLE001
++            self._last_call_failed = True
++            logger.error("Groq model %r is not usable (%s)", self.cfg.llm_model, exc)
++
++    @property
++    def status(self) -> str:
++        """"mock" (no key), "real", or "failing" (key set, but the most recent
++        Groq request failed, so agents are getting rule-based answers)."""
++        if not self._real_llm_available:
++            return "mock"
++        return "failing" if self._last_call_failed else "real"
+ 
+     def structured_call(
+         self,
+@@ -50,12 +84,23 @@ class LLMClient:
+         """Return a schema instance, either from the mock backend or a real LLM."""
+         if not self._real_llm_available:
+             return mock_fn()
+-        try:
+-            structured_model = self._chat_model.with_structured_output(schema)
+-            result = structured_model.invoke(
+-                [("system", system_prompt), ("human", user_prompt)]
+-            )
+-            return result if isinstance(result, schema) else schema(**dict(result))
+-        except Exception as exc:  # noqa: BLE001
+-            print(f"[LLMClient] Real LLM call failed, using mock instead ({exc})")
+-            return mock_fn()
++        for attempt in range(1, _MAX_ATTEMPTS + 1):
++            try:
++                structured_model = self._chat_model.with_structured_output(schema)
++                result = structured_model.invoke(
++                    [("system", system_prompt), ("human", user_prompt)]
++                )
++                parsed = result if isinstance(result, schema) else schema(**dict(result))
++                self.real_calls += 1
++                self._last_call_failed = False
++                logger.info("LLM answered %s (attempt %d)", schema.__name__, attempt)
++                return parsed
++            except Exception as exc:  # noqa: BLE001
++                logger.warning("LLM call for %s failed (attempt %d/%d): %s",
++                               schema.__name__, attempt, _MAX_ATTEMPTS, exc)
++                if getattr(exc, "status_code", None) in _PERMANENT_STATUS_CODES:
++                    break
++        self.fallback_calls += 1
++        self._last_call_failed = True
++        logger.error("Real LLM call failed for %s, using mock instead", schema.__name__)
++        return mock_fn()
+diff --git a/src/models/agent_io.py b/src/models/agent_io.py
+index 91e2f24..b1f2252 100644
+--- a/src/models/agent_io.py
++++ b/src/models/agent_io.py
+@@ -10,6 +10,13 @@ from typing import Literal, Optional
+ 
+ from pydantic import BaseModel, Field
+ 
++# These values are executed by the training/preprocessing code, so the LLM may
++# only pick from what that code supports.
++ModelName = Literal[
++    "Random Forest", "XGBoost", "LightGBM", "CatBoost",
++    "Logistic Regression", "Linear Regression", "ElasticNet", "SVM",
++]
++
+ 
+ class PlannerDecision(BaseModel):
+     """Structured decision produced by the Planner agent."""
+@@ -27,7 +34,7 @@ class PlannerDecision(BaseModel):
+                      "the Agent's own metadata-based estimate used only as "
+                      "a fallback when this is None.",
+     )
+-    candidate_models: list[str] = Field(...)
++    candidate_models: list[ModelName] = Field(...)
+     reasoning: str = Field(...)
+ 
+ 
+@@ -44,8 +51,8 @@ class FeatureEngineeringDecision(BaseModel):
+     numerical_columns: list[str]
+     categorical_columns: list[str]
+     high_cardinality_columns: list[str]
+-    imputation_strategy: str
+-    encoding_strategy: str
++    imputation_strategy: Literal["mean", "median", "most_frequent", "none"]
++    encoding_strategy: Literal["onehot", "ordinal", "mixed"]
+     scaling: bool
+     use_pca: bool
+     pca_n_components: Optional[int] = None
+@@ -56,7 +63,7 @@ class FeatureEngineeringDecision(BaseModel):
+ 
+ class ModelRecommendation(BaseModel):
+     """Structured decision produced by the Model Recommendation agent."""
+-    ranked_models: list[str]
++    ranked_models: list[ModelName]
+     reasoning: dict[str, str]
+ 
+ 

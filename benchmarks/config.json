@@ -1,0 +1,32 @@
+{
+  "selection_rule": "Chosen by dataset properties before any scoring: public OpenML tables with at most 20 columns including the target, and a mix of missing values, categorical columns and class imbalance. Regression targets must have more than 5% distinct values, because src/core/validation.py treats other numeric targets as classes even when problem_type is given. The order below is the run order; if the call budget is too small, datasets are dropped from the end.",
+  "debug": [
+    {"id": 29, "name": "credit-approval", "task": "classification"}
+  ],
+  "eval": [
+    {"id": 1590, "name": "adult", "task": "classification"},
+    {"id": 41021, "name": "Moneyball", "task": "regression"},
+    {"id": 1461, "name": "bank-marketing", "task": "classification"},
+    {"id": 42225, "name": "diamonds", "task": "regression"},
+    {"id": 188, "name": "eucalyptus", "task": "classification"},
+    {"id": 40975, "name": "car", "task": "classification"},
+    {"id": 1464, "name": "blood-transfusion", "task": "classification"}
+  ],
+  "seed": 0,
+  "holdout": 0.2,
+  "row_cap": 2000,
+  "max_columns": 20,
+  "subsample_seed": 0,
+  "tie_margin": 0.005,
+  "pipeline": {"n_optuna_trials": 10, "cv_folds": 5, "max_graph_iterations": 2},
+  "timeout_s": 1800,
+  "cpus_per_run": 4,
+  "llm": {
+    "client": "claude -p (Claude Code CLI, Claude subscription login)",
+    "model": "claude-haiku-5-5",
+    "max_calls": 120,
+    "max_calls_debug": 10,
+    "max_retries": 2,
+    "call_timeout_s": 240
+  }
+}

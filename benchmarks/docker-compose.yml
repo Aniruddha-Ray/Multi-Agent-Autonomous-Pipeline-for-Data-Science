@@ -1,0 +1,9 @@
+# Throwaway Postgres for the benchmark only; never touches the app's database.
+name: pipeline-bench
+services:
+  bench-postgres:
+    image: postgres:16-alpine
+    container_name: bench_postgres
+    environment: {POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, POSTGRES_DB: bench}
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: [/var/lib/postgresql/data]
