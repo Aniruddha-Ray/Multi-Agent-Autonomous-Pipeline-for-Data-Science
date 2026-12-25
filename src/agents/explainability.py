@@ -53,6 +53,24 @@ def _transform_up_to_model(pipeline: Pipeline, X: pd.DataFrame) -> np.ndarray:
     return np.asarray(transformed)
 
 
+class CatBoostNativeExplainer:
+    """Exact SHAP values from CatBoost itself, for models with three or more classes.
+
+    ``shap.TreeExplainer`` misreads the per-class leaf values of these models
+    and crashes the whole process with a memory access error (shap 0.52).
+    """
+
+    def __init__(self, model: Any) -> None:
+        self.model = model
+
+    def shap_values(self, X: np.ndarray) -> np.ndarray:
+        from catboost import Pool
+
+        values = self.model.get_feature_importance(Pool(X), type="ShapValues")
+        # (rows, classes, features + bias) -> (rows, features, classes), as shap returns it
+        return np.asarray(values)[:, :, :-1].transpose(0, 2, 1)
+
+
 def _build_shap_explainer(model: Any, background: np.ndarray) -> Any:
     tree_based = model.__class__.__name__ in {
         "RandomForestClassifier", "RandomForestRegressor",
@@ -64,6 +82,8 @@ def _build_shap_explainer(model: Any, background: np.ndarray) -> Any:
         "LogisticRegression", "LinearRegression", "ElasticNet",
     }
 
+    if model.__class__.__name__ == "CatBoostClassifier" and len(model.classes_) > 2:
+        return CatBoostNativeExplainer(model)
     if tree_based:
         return shap.TreeExplainer(model)
     if linear_based:
