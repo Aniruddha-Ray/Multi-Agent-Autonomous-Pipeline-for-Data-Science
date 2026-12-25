@@ -76,3 +76,10 @@
 {"t": 1798229686.8471117, "run": "full-A-188-0", "agent": "eda"}
 {"t": 1798229696.7276063, "run": "full-A-188-0", "agent": "feature_engineering"}
 {"t": 1798229705.689019, "run": "full-A-188-0", "agent": "model_recommendation"}
+{"t": 1798231809.9547455, "run": "full-A-40975-0", "agent": "critic"}
+{"t": 1798231824.652557, "run": "full-A-40975-0", "agent": "planner"}
+{"t": 1798231835.0457811, "run": "full-A-40975-0", "agent": "eda"}
+{"t": 1798231842.712924, "run": "full-A-40975-0", "agent": "feature_engineering"}
+{"t": 1798231851.9701736, "run": "full-A-40975-0", "agent": "model_recommendation"}
+{"t": 1798232095.8384345, "run": "full-A-40975-0", "agent": "critic"}
+{"t": 1798232236.7823246, "run": "full-A-188-0", "agent": "critic"}
